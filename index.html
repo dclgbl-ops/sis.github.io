@@ -1,0 +1,2405 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Pedidos y Gestión CLP | Drive</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Fuente Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Chart.js para Gráfico Circular (Torta) -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <!-- SheetJS (XLSX) para Exportación a Excel -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <!-- jsPDF y jsPDF-AutoTable para Descarga de Comprobantes en PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+        }
+        .fade-in {
+            animation: fadeIn 0.25s ease-out forwards;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        /* Ocultar flechas en inputs numéricos para mayor limpieza */
+        input[type=number]::-webkit-inner-spin-button,
+        input[type=number]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input[type=number] {
+            -moz-appearance: textfield;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- CONTENEDOR DE NOTIFICACIONES TOAST -->
+    <div id="toastContainer" class="fixed bottom-4 right-4 z-[90] flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0 pointer-events-none"></div>
+
+    <!-- OVERLAY DE SINCRONIZACIÓN CON GOOGLE DRIVE -->
+    <div id="syncOverlay" class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-[80] hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl p-6 max-w-xs w-full text-center border border-slate-200">
+            <div class="w-12 h-12 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto mb-3 animate-spin">
+                <i class="fa-solid fa-rotate text-xl"></i>
+            </div>
+            <p id="syncOverlayText" class="text-sm font-bold text-slate-800">Sincronizando con Google Drive...</p>
+            <p class="text-xs text-slate-500 mt-1">Por favor espere un momento.</p>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 1. PANTALLA DE INICIO DE SESIÓN UNIFICADA                            -->
+    <!-- ===================================================================== -->
+    <div id="loginScreen" class="min-h-screen bg-slate-900 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden fade-in border border-slate-800/20">
+            <div class="bg-gradient-to-r from-indigo-700 via-indigo-600 to-blue-600 p-6 text-white text-center">
+                <div class="w-14 h-14 bg-white/15 rounded-2xl flex items-center justify-center mx-auto mb-3 backdrop-blur-sm border border-white/20">
+                    <i class="fa-solid fa-boxes-stacked text-2xl text-white"></i>
+                </div>
+                <h1 class="text-xl font-extrabold tracking-tight">Gestión de Pedidos y Ventas</h1>
+                <p class="text-xs text-indigo-100 mt-1">Pesos Chilenos (CLP) • Drive • PDF</p>
+            </div>
+
+            <form id="loginForm" class="p-6 space-y-4" novalidate>
+                <div>
+                    <label for="loginRole" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Rol de Acceso</label>
+                    <select id="loginRole" class="w-full text-sm border border-slate-300 rounded-xl px-3.5 py-2.5 bg-slate-50 font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition">
+                        <option value="admin">Administrador</option>
+                        <option value="seller">Vendedor</option>
+                        <option value="accountant">Contabilidad</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="loginUsername" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Usuario</label>
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400">
+                            <i class="fa-solid fa-user text-xs"></i>
+                        </span>
+                        <input type="text" id="loginUsername" placeholder="Ingrese su usuario" autocomplete="username" class="w-full text-sm border border-slate-300 rounded-xl pl-10 pr-3.5 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500 transition">
+                    </div>
+                </div>
+
+                <div>
+                    <label for="loginPassword" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Contraseña</label>
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400">
+                            <i class="fa-solid fa-lock text-xs"></i>
+                        </span>
+                        <input type="password" id="loginPassword" placeholder="Ingrese su contraseña" autocomplete="current-password" class="w-full text-sm border border-slate-300 rounded-xl pl-10 pr-3.5 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500 transition">
+                    </div>
+                </div>
+
+                <!-- MENSAJE DE ERROR EXACTO SOLICITADO -->
+                <div id="loginErrorBox" class="hidden bg-red-50 border-l-4 border-red-600 text-red-700 p-3.5 rounded-xl text-xs font-extrabold uppercase tracking-wide leading-relaxed shadow-xs">
+                    SU CONTRASEÑA O USUARIO SON INCORRECTOS, VERIFIQUE SU ROL USUARIO Y CONTRASEÑA
+                </div>
+
+                <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-bold py-3 rounded-xl shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2 text-sm">
+                    <i class="fa-solid fa-right-to-bracket"></i>
+                    <span>Iniciar Sesión</span>
+                </button>
+            </form>
+
+            <div class="bg-slate-50 px-6 py-3.5 border-t border-slate-200/80 flex items-center justify-between text-[11px] text-slate-500">
+                <span>Acceso corporativo</span>
+                <span id="loginDriveBadge" class="inline-flex items-center gap-1 font-semibold text-slate-500">
+                    <i class="fa-solid fa-hard-drive"></i> Modo Local
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 2. APLICACIÓN PRINCIPAL (POST-LOGIN)                                  -->
+    <!-- ===================================================================== -->
+    <div id="appScreen" class="hidden min-h-screen flex flex-col">
+
+        <!-- BARRA SUPERIOR PERMANENTE -->
+        <header class="bg-slate-900 text-white sticky top-0 z-40 shadow-md border-b border-slate-800">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+                <!-- Marca e Info de Usuario -->
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center shadow-sm">
+                        <i class="fa-solid fa-file-invoice-dollar text-lg text-white"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span id="headerUserName" class="font-bold text-sm sm:text-base text-white">Usuario</span>
+                            <span id="headerRoleBadge" class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-indigo-500/25 text-indigo-200 border border-indigo-400/30">ROL</span>
+                        </div>
+                        <p id="headerSyncStatus" class="text-[11px] text-slate-400 flex items-center gap-1.5 mt-0.5">
+                            <span class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span> Almacenamiento Local
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Acciones Superiores -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" id="btnSyncNow" onclick="manualSync()" title="Sincronizar con Google Drive" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold px-3 py-2 rounded-xl border border-slate-700 transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-arrows-rotate"></i> <span class="hidden md:inline">Sincronizar</span>
+                    </button>
+
+                    <button type="button" id="btnDriveConfig" onclick="openDriveConfigModal()" class="hidden text-xs bg-emerald-700 hover:bg-emerald-600 text-white font-semibold px-3 py-2 rounded-xl transition flex items-center gap-1.5 shadow-sm">
+                        <i class="fa-brands fa-google-drive"></i> <span class="hidden sm:inline">Drive</span>
+                    </button>
+
+                    <button type="button" onclick="openChangePasswordModal(false)" class="text-xs bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-3 py-2 rounded-xl transition flex items-center gap-1.5 shadow-sm">
+                        <i class="fa-solid fa-key"></i> <span>Cambiar Contraseña</span>
+                    </button>
+
+                    <button type="button" onclick="logout()" class="text-xs bg-red-600 hover:bg-red-700 text-white font-bold px-3 py-2 rounded-xl transition flex items-center gap-1.5 shadow-sm">
+                        <i class="fa-solid fa-right-from-bracket"></i> <span>Salir</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- NAVEGACIÓN POR PESTAÑAS -->
+            <div class="bg-slate-950/70 border-t border-slate-800/80">
+                <div class="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto py-1.5">
+                    <button type="button" data-tab="orders" onclick="switchTab('orders')" class="nav-tab px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap flex items-center gap-2 bg-indigo-600 text-white">
+                        <i class="fa-solid fa-cart-plus"></i> Pedidos y Ventas
+                    </button>
+                    <button type="button" data-tab="clients" onclick="switchTab('clients')" class="nav-tab px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap flex items-center gap-2 text-slate-300 hover:bg-slate-800 hover:text-white">
+                        <i class="fa-solid fa-address-book"></i> Base de Clientes
+                    </button>
+                    <button type="button" data-tab="products" onclick="switchTab('products')" class="nav-tab px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap flex items-center gap-2 text-slate-300 hover:bg-slate-800 hover:text-white">
+                        <i class="fa-solid fa-tags"></i> Catálogo de Productos
+                    </button>
+                    <button type="button" id="tabBtnAdmin" data-tab="admin" onclick="switchTab('admin')" class="hidden nav-tab px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap flex items-center gap-2 text-slate-300 hover:bg-slate-800 hover:text-white">
+                        <i class="fa-solid fa-users-gear"></i> Designaciones y Usuarios
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- CONTENIDO PRINCIPAL -->
+        <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+            <!-- =============================================================== -->
+            <!-- PESTAÑA 1: PEDIDOS, VENTAS, CONTABILIDAD Y GRÁFICO DE TORTA     -->
+            <!-- =============================================================== -->
+            <section id="tab-orders" class="tab-content space-y-6 fade-in">
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+                    <!-- COLUMNA IZQUIERDA: FORMULARIO GENERAR PEDIDO (5 cols) -->
+                    <div id="orderFormColumn" class="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                        <div class="bg-indigo-700 px-5 py-4 text-white flex items-center justify-between">
+                            <div>
+                                <h2 class="text-sm sm:text-base font-bold flex items-center gap-2">
+                                    <i class="fa-solid fa-file-circle-plus"></i> Nuevo Pedido
+                                </h2>
+                                <p class="text-[11px] text-indigo-100">Cálculo directo en CLP • PDF automático</p>
+                            </div>
+                            <span class="text-[10px] font-extrabold uppercase bg-white/15 px-2.5 py-1 rounded-full border border-white/20">CLP Sin IVA</span>
+                        </div>
+
+                        <form id="orderForm" class="p-5 space-y-4">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label for="ordNum" class="block text-[11px] font-bold text-slate-700 mb-1">N° de Pedido (automático)</label>
+                                    <input type="text" id="ordNum" readonly class="w-full text-xs border border-slate-200 bg-slate-100 text-slate-700 rounded-xl px-3 py-2.5 font-bold cursor-not-allowed">
+                                </div>
+                                <div>
+                                    <label for="ordSeller" class="block text-[11px] font-bold text-slate-700 mb-1">Vendedor / Emisor</label>
+                                    <input type="text" id="ordSeller" readonly class="w-full text-xs border border-slate-200 bg-slate-100 text-slate-600 rounded-xl px-3 py-2.5 font-semibold cursor-not-allowed">
+                                </div>
+                            </div>
+
+                            <!-- DATOS DEL CLIENTE -->
+                            <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/90 space-y-3">
+                                <div class="flex items-center justify-between gap-2">
+                                    <label class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                        <i class="fa-solid fa-user-tie text-indigo-600"></i> Datos del Cliente
+                                    </label>
+                                    <select id="ordClientSelect" onchange="onSelectSavedClient()" class="text-[11px] border border-slate-300 rounded-lg px-2 py-1 bg-white text-slate-700 font-medium outline-none focus:ring-2 focus:ring-indigo-500 max-w-[180px]">
+                                        <option value="">-- Cliente guardado --</option>
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label for="ordClientName" class="block text-[11px] font-bold text-slate-700 mb-0.5">Nombre del Cliente *</label>
+                                    <input type="text" id="ordClientName" required placeholder="Nombre completo o empresa" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 bg-white outline-none focus:ring-2 focus:ring-indigo-500">
+                                </div>
+
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    <div>
+                                        <label for="ordClientPhone" class="block text-[11px] font-bold text-slate-700 mb-0.5">Teléfono (Opcional)</label>
+                                        <input type="tel" id="ordClientPhone" placeholder="Ej: +56 9 8765 4321" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 bg-white outline-none focus:ring-2 focus:ring-indigo-500">
+                                    </div>
+                                    <div>
+                                        <label for="ordClientAddress" class="block text-[11px] font-bold text-slate-700 mb-0.5">Dirección (Opcional)</label>
+                                        <input type="text" id="ordClientAddress" placeholder="Ej: Av. Providencia 1234" class="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 bg-white outline-none focus:ring-2 focus:ring-indigo-500">
+                                    </div>
+                                </div>
+
+                                <label class="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer select-none pt-0.5">
+                                    <input type="checkbox" id="saveNewClientCheck" class="rounded text-indigo-600 focus:ring-indigo-500">
+                                    <span>Guardar o actualizar este cliente en la Base de Datos</span>
+                                </label>
+                            </div>
+
+                            <!-- ENTREGA Y AVISO PROGRAMADO -->
+                            <div class="bg-emerald-50/70 p-3.5 rounded-xl border border-emerald-200/80 space-y-2.5">
+                                <div class="flex items-center justify-between">
+                                    <label class="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
+                                        <i class="fa-regular fa-calendar-check text-emerald-600"></i> Entrega y Aviso
+                                    </label>
+                                    <span class="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Agenda</span>
+                                </div>
+                                <div>
+                                    <label for="ordDeliveryDate" class="block text-[11px] font-bold text-slate-700 mb-0.5">Fecha en que lo necesita (Opcional)</label>
+                                    <input type="datetime-local" id="ordDeliveryDate" class="w-full text-xs border border-emerald-200 rounded-lg px-3 py-2 bg-white outline-none focus:ring-2 focus:ring-emerald-500 text-slate-700">
+                                </div>
+                                <label class="flex items-center gap-2 text-[11px] text-emerald-900 font-medium cursor-pointer select-none">
+                                    <input type="checkbox" id="scheduleCalendarCheck" checked class="rounded text-emerald-600 focus:ring-emerald-500">
+                                    <span>Agendar entrega y aviso previo automáticamente</span>
+                                </label>
+                            </div>
+
+                            <!-- PRODUCTOS DEL PEDIDO -->
+                            <div class="space-y-2.5">
+                                <div class="flex items-center justify-between">
+                                    <label class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                        <i class="fa-solid fa-box-open text-indigo-600"></i> Productos del Pedido
+                                    </label>
+                                    <button type="button" onclick="addItemRow()" class="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold px-3 py-1.5 rounded-lg border border-indigo-200 transition flex items-center gap-1">
+                                        <i class="fa-solid fa-plus"></i> Agregar Producto
+                                    </button>
+                                </div>
+
+                                <div id="itemsContainer" class="space-y-2.5"></div>
+                            </div>
+
+                            <!-- TOTAL PEDIDO EN CLP -->
+                            <div class="bg-slate-900 text-white rounded-xl p-4 flex items-center justify-between">
+                                <div>
+                                    <span class="text-[11px] uppercase tracking-wider text-slate-400 font-bold block">Total Pedido</span>
+                                    <span class="text-[11px] text-indigo-300">Pesos Chilenos (CLP)</span>
+                                </div>
+                                <span id="orderGrandTotal" class="text-xl sm:text-2xl font-extrabold text-emerald-400 font-mono">$0</span>
+                            </div>
+
+                            <!-- BOTÓN GENERAR PEDIDO -->
+                            <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-extrabold py-3.5 rounded-xl shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2 text-sm">
+                                <i class="fa-solid fa-file-pdf"></i>
+                                <span>Generar Pedido</span>
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- COLUMNA DERECHA: GRÁFICO DE TORTA + HISTORIAL DE PEDIDOS (7 cols) -->
+                    <div id="ordersRightColumn" class="lg:col-span-7 space-y-6">
+
+                        <!-- GRÁFICO CIRCULAR (TORTA) DE VENTAS POR VENDEDOR EN CLP -->
+                        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                                <div>
+                                    <h3 class="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-2">
+                                        <i class="fa-solid fa-chart-pie text-indigo-600"></i> Distribución de Ventas por Vendedor (CLP)
+                                    </h3>
+                                    <p class="text-xs text-slate-500">Porcentajes y montos acumulados</p>
+                                </div>
+                                <div class="bg-indigo-50 border border-indigo-100 px-3.5 py-2 rounded-xl text-right">
+                                    <span class="text-[10px] font-bold uppercase text-indigo-500 block">Total Acumulado</span>
+                                    <span id="kpiTotalSalesCLP" class="text-sm sm:text-base font-extrabold text-indigo-800 font-mono">$0</span>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                                <div class="md:col-span-5 relative h-52 flex items-center justify-center">
+                                    <canvas id="salesPieChart"></canvas>
+                                </div>
+                                <div id="sellerBreakdownList" class="md:col-span-7 space-y-2 max-h-56 overflow-y-auto pr-1">
+                                    <p class="text-xs text-slate-400 italic text-center py-6">Sin ventas registradas aún.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- HISTORIAL DE PEDIDOS -->
+                        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                            <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <h3 class="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-2">
+                                        <i class="fa-solid fa-list-check text-indigo-600"></i> Registro de Pedidos
+                                    </h3>
+                                    <p class="text-xs text-slate-500">Plantilla de correo, PDF, agenda y control contable</p>
+                                </div>
+
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <input type="text" id="orderSearchInput" oninput="renderOrdersTable()" placeholder="Buscar pedido, cliente o vendedor..." class="text-xs border border-slate-300 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 w-48 sm:w-56">
+                                    <button type="button" onclick="exportOrdersToExcel()" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-2 rounded-xl shadow-xs transition flex items-center gap-1.5">
+                                        <i class="fa-solid fa-file-excel"></i> <span>Exportar Excel</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left border-collapse">
+                                    <thead>
+                                        <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold uppercase text-slate-500 tracking-wider">
+                                            <th class="p-3">Pedido / Fechas</th>
+                                            <th class="p-3">Cliente y Vendedor</th>
+                                            <th class="p-3">Detalle Productos</th>
+                                            <th class="p-3 text-right">Total CLP</th>
+                                            <th class="p-3">Estado / Nota</th>
+                                            <th class="p-3 text-center">Acciones</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="ordersTableBody" class="divide-y divide-slate-100 text-xs">
+                                        <tr>
+                                            <td colspan="6" class="p-8 text-center text-slate-400">No hay pedidos registrados.</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </section>
+
+            <!-- =============================================================== -->
+            <!-- PESTAÑA 2: BASE DE CLIENTES                                     -->
+            <!-- =============================================================== -->
+            <section id="tab-clients" class="tab-content hidden space-y-6 fade-in">
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                    <div class="lg:col-span-4 bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                        <h2 id="clientFormTitle" class="text-sm sm:text-base font-bold text-slate-800 mb-1 flex items-center gap-2">
+                            <i class="fa-solid fa-user-plus text-indigo-600"></i> Registrar Cliente
+                        </h2>
+                        <p class="text-xs text-slate-500 mb-4">Teléfono y dirección son opcionales.</p>
+
+                        <form id="clientForm" class="space-y-3.5">
+                            <input type="hidden" id="editClientId">
+                            <div>
+                                <label for="clientNameInput" class="block text-xs font-bold text-slate-700 mb-1">Nombre / Razón Social *</label>
+                                <input type="text" id="clientNameInput" required placeholder="Ej: Comercial Los Andes" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div>
+                                <label for="clientPhoneInput" class="block text-xs font-bold text-slate-700 mb-1">Teléfono (Opcional)</label>
+                                <input type="tel" id="clientPhoneInput" placeholder="Ej: +56 9 1234 5678" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div>
+                                <label for="clientAddressInput" class="block text-xs font-bold text-slate-700 mb-1">Dirección (Opcional)</label>
+                                <input type="text" id="clientAddressInput" placeholder="Ej: Calle Central 450, Ñuñoa" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div>
+                                <label for="clientNotesInput" class="block text-xs font-bold text-slate-700 mb-1">Notas (Opcional)</label>
+                                <input type="text" id="clientNotesInput" placeholder="Horario de recepción, referencias..." class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+
+                            <div class="flex gap-2 pt-1">
+                                <button type="submit" id="clientSubmitBtn" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl text-xs shadow-sm transition flex items-center justify-center gap-1.5">
+                                    <i class="fa-solid fa-floppy-disk"></i> <span>Guardar Cliente</span>
+                                </button>
+                                <button type="button" id="clientCancelEditBtn" onclick="resetClientForm()" class="hidden bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold px-3 py-2.5 rounded-xl text-xs transition">
+                                    Cancelar
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="lg:col-span-8 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                        <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h3 class="text-sm sm:text-base font-bold text-slate-800">Base de Datos de Clientes</h3>
+                                <p class="text-xs text-slate-500">Clientes disponibles para autocompletar en nuevos pedidos</p>
+                            </div>
+                            <input type="text" id="clientSearchInput" oninput="renderClientsTable()" placeholder="Buscar cliente..." class="text-xs border border-slate-300 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 w-52">
+                        </div>
+
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold uppercase text-slate-500">
+                                        <th class="p-3">Cliente</th>
+                                        <th class="p-3">Teléfono</th>
+                                        <th class="p-3">Dirección</th>
+                                        <th class="p-3">Notas</th>
+                                        <th class="p-3 text-center">Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="clientsTableBody" class="divide-y divide-slate-100 text-xs">
+                                    <tr><td colspan="5" class="p-6 text-center text-slate-400">No hay clientes registrados.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- =============================================================== -->
+            <!-- PESTAÑA 3: CATÁLOGO DE PRODUCTOS                                -->
+            <!-- =============================================================== -->
+            <section id="tab-products" class="tab-content hidden space-y-6 fade-in">
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                    <div class="lg:col-span-4 bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                        <h2 id="productFormTitle" class="text-sm sm:text-base font-bold text-slate-800 mb-1 flex items-center gap-2">
+                            <i class="fa-solid fa-box text-indigo-600"></i> Agregar Producto a Base de Datos
+                        </h2>
+                        <p class="text-xs text-slate-500 mb-4">Precios unitarios directos en CLP sin decimales.</p>
+
+                        <form id="productForm" class="space-y-3.5">
+                            <input type="hidden" id="editProductId">
+                            <div>
+                                <label for="productCodeInput" class="block text-xs font-bold text-slate-700 mb-1">Código / SKU (Opcional)</label>
+                                <input type="text" id="productCodeInput" placeholder="Ej: PRD-001" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div>
+                                <label for="productNameInput" class="block text-xs font-bold text-slate-700 mb-1">Nombre del Producto *</label>
+                                <input type="text" id="productNameInput" required placeholder="Ej: Caja Interruptores x10" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div>
+                                <label for="productPriceInput" class="block text-xs font-bold text-slate-700 mb-1">Precio Unitario (CLP) *</label>
+                                <input type="number" id="productPriceInput" required min="1" step="1" placeholder="Ej: 15990" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500 font-mono font-bold">
+                            </div>
+
+                            <div class="flex gap-2 pt-1">
+                                <button type="submit" id="productSubmitBtn" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl text-xs shadow-sm transition flex items-center justify-center gap-1.5">
+                                    <i class="fa-solid fa-plus-circle"></i> <span>Guardar Producto</span>
+                                </button>
+                                <button type="button" id="productCancelEditBtn" onclick="resetProductForm()" class="hidden bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold px-3 py-2.5 rounded-xl text-xs transition">
+                                    Cancelar
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="lg:col-span-8 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                        <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h3 class="text-sm sm:text-base font-bold text-slate-800">Catálogo de Productos</h3>
+                                <p class="text-xs text-slate-500">Seleccionables rápidamente al armar un pedido</p>
+                            </div>
+                            <input type="text" id="productSearchInput" oninput="renderProductsTable()" placeholder="Buscar producto o código..." class="text-xs border border-slate-300 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 w-52">
+                        </div>
+
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold uppercase text-slate-500">
+                                        <th class="p-3">Código</th>
+                                        <th class="p-3">Producto</th>
+                                        <th class="p-3 text-right">Precio CLP</th>
+                                        <th class="p-3 text-center">Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="productsTableBody" class="divide-y divide-slate-100 text-xs">
+                                    <tr><td colspan="4" class="p-6 text-center text-slate-400">No hay productos en el catálogo.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- =============================================================== -->
+            <!-- PESTAÑA 4: DESIGNACIONES Y USUARIOS                             -->
+            <!-- =============================================================== -->
+            <section id="tab-admin" class="tab-content hidden space-y-6 fade-in">
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                    <div class="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                        <h2 class="text-sm sm:text-base font-bold text-slate-800 mb-1 flex items-center gap-2">
+                            <i class="fa-solid fa-user-shield text-indigo-600"></i> Crear Nuevo Usuario
+                        </h2>
+                        <p class="text-xs text-slate-500 mb-4">Al ingresar por primera vez, el sistema exigirá cambio de contraseña.</p>
+
+                        <form id="createUserForm" class="space-y-3.5">
+                            <div>
+                                <label for="newUserName" class="block text-xs font-bold text-slate-700 mb-1">Nombre Completo *</label>
+                                <input type="text" id="newUserName" required placeholder="Ej: Camila Rojas" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div>
+                                <label for="newUserRole" class="block text-xs font-bold text-slate-700 mb-1">Rol Asignado *</label>
+                                <select id="newUserRole" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2.5 bg-slate-50 font-semibold outline-none focus:ring-2 focus:ring-indigo-500">
+                                    <option value="seller">Vendedor</option>
+                                    <option value="accountant">Contabilidad</option>
+                                </select>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label for="newUserUsername" class="block text-xs font-bold text-slate-700 mb-1">Nombre de Usuario *</label>
+                                    <input type="text" id="newUserUsername" required placeholder="Ej: crojas" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500">
+                                </div>
+                                <div>
+                                    <label for="newUserPassword" class="block text-xs font-bold text-slate-700 mb-1">Contraseña Inicial *</label>
+                                    <input type="text" id="newUserPassword" required placeholder="Ej: clave123" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500 font-mono">
+                                </div>
+                            </div>
+
+                            <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl text-xs shadow-sm transition flex items-center justify-center gap-1.5">
+                                <i class="fa-solid fa-user-plus"></i> <span>Registrar Usuario</span>
+                            </button>
+                        </form>
+                    </div>
+
+                    <div class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                        <div class="p-4 sm:p-5 border-b border-slate-200">
+                            <h3 class="text-sm sm:text-base font-bold text-slate-800">Usuarios del Sistema</h3>
+                            <p class="text-xs text-slate-500">Administre cuentas de Vendedores y Contabilidad</p>
+                        </div>
+
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold uppercase text-slate-500">
+                                        <th class="p-3">Nombre</th>
+                                        <th class="p-3">Usuario</th>
+                                        <th class="p-3">Rol</th>
+                                        <th class="p-3">Estado Clave</th>
+                                        <th class="p-3 text-center">Acción</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="usersTableBody" class="divide-y divide-slate-100 text-xs"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 3. MODAL CAMBIO DE CONTRASEÑA (OBLIGATORIO O VOLUNTARIO)            -->
+    <!-- ===================================================================== -->
+    <div id="changePasswordModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-xs z-[70] hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border border-slate-200 fade-in">
+            <div class="bg-amber-500 p-5 text-slate-950 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <i class="fa-solid fa-key text-xl"></i>
+                    <div>
+                        <h3 id="pwdModalTitle" class="text-base font-extrabold">Cambiar Contraseña</h3>
+                        <p id="pwdModalSubtitle" class="text-xs font-medium text-amber-950/80">Actualice su contraseña de acceso</p>
+                    </div>
+                </div>
+                <button type="button" id="btnClosePwdModal" onclick="closeChangePasswordModal()" class="text-slate-900/70 hover:text-slate-950 p-1">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <form id="changePasswordForm" class="p-6 space-y-4">
+                <div id="currentPwdGroup">
+                    <label for="currentPasswordInput" class="block text-xs font-bold text-slate-700 mb-1">Contraseña Actual *</label>
+                    <input type="password" id="currentPasswordInput" class="w-full text-xs border border-slate-300 rounded-xl px-3.5 py-2.5 outline-none focus:ring-2 focus:ring-amber-500">
+                </div>
+
+                <div>
+                    <label for="newPasswordInput" class="block text-xs font-bold text-slate-700 mb-1">Nueva Contraseña (mín. 4 caracteres) *</label>
+                    <input type="password" id="newPasswordInput" required minlength="4" class="w-full text-xs border border-slate-300 rounded-xl px-3.5 py-2.5 outline-none focus:ring-2 focus:ring-amber-500">
+                </div>
+
+                <div>
+                    <label for="confirmPasswordInput" class="block text-xs font-bold text-slate-700 mb-1">Confirmar Nueva Contraseña *</label>
+                    <input type="password" id="confirmPasswordInput" required minlength="4" class="w-full text-xs border border-slate-300 rounded-xl px-3.5 py-2.5 outline-none focus:ring-2 focus:ring-amber-500">
+                </div>
+
+                <p id="pwdModalError" class="hidden text-xs font-bold text-red-600 bg-red-50 border border-red-200 p-2.5 rounded-xl"></p>
+
+                <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 rounded-xl text-xs shadow-md transition flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-check"></i> <span>Guardar Nueva Contraseña</span>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 4. MODAL CONTABILIDAD: ESTADO Y NOTA POR PEDIDO                      -->
+    <!-- ===================================================================== -->
+    <div id="accountingModal" class="fixed inset-0 bg-slate-900/75 backdrop-blur-xs z-[65] hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border border-slate-200 fade-in">
+            <div class="bg-slate-800 p-5 text-white flex items-center justify-between">
+                <div>
+                    <h3 class="text-sm font-bold flex items-center gap-2">
+                        <i class="fa-solid fa-clipboard-check text-emerald-400"></i> Gestión Contable de Pedido
+                    </h3>
+                    <p id="accModalOrderLabel" class="text-xs text-slate-300 mt-0.5">Pedido #</p>
+                </div>
+                <button type="button" onclick="closeAccountingModal()" class="text-slate-400 hover:text-white p-1">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <form id="accountingForm" class="p-5 space-y-4">
+                <input type="hidden" id="accOrderId">
+                <div>
+                    <label for="accStatusSelect" class="block text-xs font-bold text-slate-700 mb-1">Estado Contable</label>
+                    <select id="accStatusSelect" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2.5 bg-slate-50 font-bold outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="Pendiente">Pendiente</option>
+                        <option value="Pasada al Sistema">Pasada al Sistema</option>
+                        <option value="Revisada">Revisada</option>
+                        <option value="Rechazada">Rechazada</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="accNoteInput" class="block text-xs font-bold text-slate-700 mb-1">Nota / Observación Contable</label>
+                    <textarea id="accNoteInput" rows="3" placeholder="Ej: Facturado en ERP folio 8821..." class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-1">
+                    <button type="button" onclick="closeAccountingModal()" class="px-4 py-2 text-xs bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-xl transition">Cancelar</button>
+                    <button type="submit" class="px-4 py-2 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-sm transition">Guardar Cambios</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 5. MODAL CONFIGURACIÓN GOOGLE DRIVE                                   -->
+    <!-- ===================================================================== -->
+    <div id="driveConfigModal" class="fixed inset-0 bg-slate-900/80 backdrop-blur-xs z-[65] hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200 fade-in">
+            <div class="bg-emerald-700 p-5 text-white flex justify-between items-center">
+                <div class="flex items-center gap-2.5">
+                    <i class="fa-brands fa-google-drive text-2xl"></i>
+                    <div>
+                        <h3 class="text-base font-bold">Conexión Google Drive</h3>
+                        <p class="text-[11px] text-emerald-100">Sincronización en la nube y programación de entregas</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeDriveConfigModal()" class="text-emerald-200 hover:text-white p-1">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div class="p-6 space-y-4">
+                <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-600 space-y-2">
+                    <p class="font-bold text-slate-800"><i class="fa-solid fa-circle-info text-emerald-600 mr-1"></i> ¿Cómo vincular la nube?</p>
+                    <p>1. Copie el código de <strong>Google Apps Script</strong> (crea automáticamente las hojas <em>Usuarios, Clientes, Productos, Pedidos</em> y agenda eventos con aviso previo).</p>
+                    <p>2. Péguelo en <em>Extensiones &gt; Apps Script</em> de su hoja de cálculo en Google Drive, impleméntelo como Aplicación Web (acceso: <em>Cualquier persona</em>) y pegue aquí la URL terminada en <code class="bg-slate-200 px-1 rounded">/exec</code>.</p>
+                    <button type="button" onclick="copyAppsScriptCode()" class="w-full mt-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold py-2 px-3 rounded-lg transition flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-code"></i> Copiar Código Google Apps Script
+                    </button>
+                </div>
+
+                <div>
+                    <label for="driveUrlInput" class="block text-xs font-bold text-slate-700 mb-1.5">URL Web App de Google Apps Script (/exec)</label>
+                    <input type="url" id="driveUrlInput" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-emerald-500 font-mono">
+                </div>
+
+                <div class="flex flex-wrap justify-between items-center gap-2 pt-2">
+                    <button type="button" onclick="testDriveConnection()" class="px-4 py-2 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl border border-slate-300 transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-plug"></i> Probar Conexión
+                    </button>
+                    <div class="flex gap-2">
+                        <button type="button" onclick="closeDriveConfigModal()" class="px-4 py-2 text-xs bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold rounded-xl transition">Cerrar</button>
+                        <button type="button" onclick="saveDriveConfig()" class="px-4 py-2 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-sm transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-floppy-disk"></i> Guardar y Sincronizar
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- LÓGICA DE APLICACIÓN                                                  -->
+    <!-- ===================================================================== -->
+    <script>
+        const STORAGE_KEYS = {
+            USERS: 'clp_sys_users_v3',
+            CLIENTS: 'clp_sys_clients_v3',
+            PRODUCTS: 'clp_sys_products_v3',
+            ORDERS: 'clp_sys_orders_v3',
+            DRIVE_URL: 'clp_sys_drive_url_v3'
+        };
+
+        // Credenciales de acceso conservadas sin modificación
+        const DEFAULT_ADMIN = {
+            id: 'usr-admin-001',
+            name: 'Administrador',
+            username: 'admin',
+            password: 'admin123',
+            role: 'admin',
+            mustChangePassword: false
+        };
+
+        // Minutos de aviso previo en Google Calendar para el evento de entrega
+        const CALENDAR_REMINDER_MINUTES = 60;
+
+        let usersList = [];
+        let clientsList = [];
+        let productsList = [];
+        let ordersList = [];
+        let currentUser = null;
+        let forcePasswordChangeMode = false;
+        let pieChartInstance = null;
+
+        function formatCLP(amount) {
+            const num = Math.round(Number(amount) || 0);
+            return '$' + num.toLocaleString('es-CL');
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const styles = {
+                success: 'bg-emerald-700 text-white border-emerald-500',
+                error: 'bg-red-700 text-white border-red-500',
+                info: 'bg-slate-800 text-white border-slate-600'
+            };
+            const icons = {
+                success: 'fa-circle-check',
+                error: 'fa-circle-exclamation',
+                info: 'fa-circle-info'
+            };
+            const el = document.createElement('div');
+            el.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-xl border text-xs font-semibold fade-in ${styles[type] || styles.info}`;
+            el.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} text-sm shrink-0"></i><span class="leading-snug">${message}</span>`;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transition = 'opacity 0.25s ease';
+                setTimeout(() => el.remove(), 250);
+            }, 3600);
+        }
+
+        function showSyncOverlay(visible, text = 'Sincronizando con Google Drive...') {
+            const overlay = document.getElementById('syncOverlay');
+            const label = document.getElementById('syncOverlayText');
+            if (label) label.textContent = text;
+            overlay.classList.toggle('hidden', !visible);
+        }
+
+        function loadLocal(key, fallback) {
+            try {
+                const raw = localStorage.getItem(key);
+                return raw ? JSON.parse(raw) : fallback;
+            } catch (e) {
+                return fallback;
+            }
+        }
+
+        function saveLocal(key, data) {
+            try {
+                localStorage.setItem(key, JSON.stringify(data));
+            } catch (e) {
+                console.error('Error guardando en localStorage:', e);
+            }
+        }
+
+        function getActiveDriveUrl() {
+            return (localStorage.getItem(STORAGE_KEYS.DRIVE_URL) || '').trim();
+        }
+
+        function updateDriveIndicators() {
+            const hasUrl = Boolean(getActiveDriveUrl());
+            const loginBadge = document.getElementById('loginDriveBadge');
+            const headerStatus = document.getElementById('headerSyncStatus');
+
+            if (loginBadge) {
+                loginBadge.innerHTML = hasUrl
+                    ? '<i class="fa-brands fa-google-drive text-emerald-600"></i> <span class="text-emerald-700 font-bold">Drive Vinculado</span>'
+                    : '<i class="fa-solid fa-hard-drive"></i> Modo Local';
+            }
+
+            if (headerStatus) {
+                headerStatus.innerHTML = hasUrl
+                    ? '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span> Sincronizado con Google Drive'
+                    : '<span class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span> Almacenamiento Local';
+            }
+        }
+
+        function initDataStore() {
+            usersList = loadLocal(STORAGE_KEYS.USERS, []);
+            if (!Array.isArray(usersList) || usersList.length === 0) {
+                usersList = [{ ...DEFAULT_ADMIN }];
+                saveLocal(STORAGE_KEYS.USERS, usersList);
+            } else {
+                const hasAdmin = usersList.some(u => u.username === 'admin' && u.role === 'admin');
+                if (!hasAdmin) {
+                    usersList.unshift({ ...DEFAULT_ADMIN });
+                    saveLocal(STORAGE_KEYS.USERS, usersList);
+                }
+            }
+
+            clientsList = loadLocal(STORAGE_KEYS.CLIENTS, []);
+            productsList = loadLocal(STORAGE_KEYS.PRODUCTS, []);
+            ordersList = loadLocal(STORAGE_KEYS.ORDERS, []);
+            updateDriveIndicators();
+        }
+
+        async function syncFromDrive(showLoader = true) {
+            const url = getActiveDriveUrl();
+            if (!url) return false;
+
+            if (showLoader) showSyncOverlay(true, 'Cargando datos desde Google Drive...');
+            try {
+                const resp = await fetch(url, { method: 'GET' });
+                if (!resp.ok) throw new Error('Respuesta HTTP ' + resp.status);
+                const payload = await resp.json();
+
+                if (Array.isArray(payload.usuarios) && payload.usuarios.length > 0) {
+                    const mappedUsers = payload.usuarios.map(u => ({
+                        id: String(u.id || ('usr-' + Math.random().toString(36).slice(2, 8))),
+                        name: String(u.nombre || u.usuario || 'Usuario'),
+                        username: String(u.usuario || ''),
+                        password: String(u.password || ''),
+                        role: String(u.rol || 'seller'),
+                        mustChangePassword: String(u.primerIngreso) === 'true' || u.primerIngreso === true
+                    }));
+                    if (!mappedUsers.some(u => u.username === 'admin' && u.role === 'admin')) {
+                        mappedUsers.unshift({ ...DEFAULT_ADMIN });
+                    }
+                    usersList = mappedUsers;
+                    saveLocal(STORAGE_KEYS.USERS, usersList);
+                }
+
+                if (Array.isArray(payload.clientes)) {
+                    clientsList = payload.clientes.map(c => ({
+                        id: String(c.id || Date.now() + Math.random()),
+                        name: String(c.nombre || ''),
+                        phone: String(c.telefono || ''),
+                        address: String(c.direccion || ''),
+                        notes: String(c.notas || '')
+                    })).filter(c => c.name.trim() !== '');
+                    saveLocal(STORAGE_KEYS.CLIENTS, clientsList);
+                }
+
+                if (Array.isArray(payload.productos)) {
+                    productsList = payload.productos.map(p => ({
+                        id: String(p.id || Date.now() + Math.random()),
+                        code: String(p.codigo || ''),
+                        name: String(p.nombre || ''),
+                        price: Math.round(Number(p.precio) || 0)
+                    })).filter(p => p.name.trim() !== '');
+                    saveLocal(STORAGE_KEYS.PRODUCTS, productsList);
+                }
+
+                if (Array.isArray(payload.pedidos)) {
+                    ordersList = payload.pedidos.map(p => {
+                        let parsedItems = [];
+                        try {
+                            parsedItems = typeof p.productos === 'string' ? JSON.parse(p.productos) : (p.productos || []);
+                        } catch (err) {
+                            parsedItems = [];
+                        }
+                        return {
+                            id: String(p.id || Date.now() + Math.random()),
+                            ordNum: String(p.numero || ''),
+                            seller: String(p.vendedor || ''),
+                            date: String(p.fecha || ''),
+                            deliveryDate: String(p.fechaEntrega || ''),
+                            clientName: String(p.clienteNombre || 'Cliente General'),
+                            clientPhone: String(p.clienteTelefono || ''),
+                            clientAddress: String(p.clienteDireccion || ''),
+                            items: Array.isArray(parsedItems) ? parsedItems : [],
+                            total: Math.round(Number(p.total) || 0),
+                            accStatus: String(p.estado || 'Pendiente'),
+                            accNote: String(p.nota || '')
+                        };
+                    }).reverse();
+                    saveLocal(STORAGE_KEYS.ORDERS, ordersList);
+                }
+
+                if (showLoader) showSyncOverlay(false);
+                return true;
+            } catch (err) {
+                console.error('Error sincronizando desde Google Drive:', err);
+                if (showLoader) showSyncOverlay(false);
+                showToast('No se pudo leer desde Google Drive; usando datos locales.', 'error');
+                return false;
+            }
+        }
+
+        async function pushToDrive(dataObj) {
+            const url = getActiveDriveUrl();
+            if (!url) return false;
+            try {
+                await fetch(url, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify(dataObj)
+                });
+                return true;
+            } catch (err) {
+                console.error('Error enviando a Google Drive:', err);
+                showToast('Error al enviar datos a Google Drive.', 'error');
+                return false;
+            }
+        }
+
+        async function manualSync() {
+            if (!getActiveDriveUrl()) {
+                showToast('No hay URL de Google Drive configurada. Operando en modo local.', 'info');
+                return;
+            }
+            const ok = await syncFromDrive(true);
+            if (ok) {
+                if (currentUser) {
+                    const updatedMe = usersList.find(u => u.username === currentUser.username);
+                    if (updatedMe) currentUser = { ...updatedMe };
+                }
+                refreshAllViews();
+                showToast('Datos sincronizados desde Google Drive.', 'success');
+            }
+        }
+
+        // ===================================================================
+        // AUTENTICACIÓN Y CAMBIO DE CONTRASEÑA
+        // ===================================================================
+        document.getElementById('loginForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const role = document.getElementById('loginRole').value;
+            const username = document.getElementById('loginUsername').value.trim();
+            const password = document.getElementById('loginPassword').value;
+            const errorBox = document.getElementById('loginErrorBox');
+
+            if (getActiveDriveUrl()) {
+                await syncFromDrive(true);
+            }
+
+            const matched = usersList.find(u =>
+                u.role === role &&
+                u.username.toLowerCase() === username.toLowerCase() &&
+                u.password === password
+            );
+
+            if (!matched) {
+                errorBox.classList.remove('hidden');
+                return;
+            }
+
+            errorBox.classList.add('hidden');
+            currentUser = { ...matched };
+            document.getElementById('loginForm').reset();
+
+            enterApplication();
+
+            if (currentUser.role !== 'admin' && currentUser.mustChangePassword) {
+                openChangePasswordModal(true);
+            }
+        });
+
+        function enterApplication() {
+            document.getElementById('loginScreen').classList.add('hidden');
+            document.getElementById('appScreen').classList.remove('hidden');
+
+            const roleLabels = {
+                admin: 'Administrador',
+                seller: 'Vendedor',
+                accountant: 'Contabilidad'
+            };
+
+            document.getElementById('headerUserName').textContent = currentUser.name;
+            document.getElementById('headerRoleBadge').textContent = roleLabels[currentUser.role] || currentUser.role;
+            document.getElementById('ordSeller').value = currentUser.name;
+
+            const isAdmin = currentUser.role === 'admin';
+            document.getElementById('btnDriveConfig').classList.toggle('hidden', !isAdmin);
+            document.getElementById('tabBtnAdmin').classList.toggle('hidden', !isAdmin);
+
+            const formCol = document.getElementById('orderFormColumn');
+            const rightCol = document.getElementById('ordersRightColumn');
+            if (currentUser.role === 'accountant') {
+                formCol.classList.add('hidden');
+                rightCol.className = 'lg:col-span-12 space-y-6';
+            } else {
+                formCol.classList.remove('hidden');
+                rightCol.className = 'lg:col-span-7 space-y-6';
+            }
+
+            switchTab('orders');
+            document.getElementById('itemsContainer').innerHTML = '';
+            setDefaultDeliveryDate();
+            addItemRow();
+            refreshAllViews();
+        }
+
+        function logout() {
+            currentUser = null;
+            forcePasswordChangeMode = false;
+            document.getElementById('appScreen').classList.add('hidden');
+            document.getElementById('loginScreen').classList.remove('hidden');
+            document.getElementById('loginErrorBox').classList.add('hidden');
+        }
+
+        function openChangePasswordModal(isForced = false) {
+            forcePasswordChangeMode = isForced;
+            const modal = document.getElementById('changePasswordModal');
+            const title = document.getElementById('pwdModalTitle');
+            const subtitle = document.getElementById('pwdModalSubtitle');
+            const currentGroup = document.getElementById('currentPwdGroup');
+            const closeBtn = document.getElementById('btnClosePwdModal');
+            const errEl = document.getElementById('pwdModalError');
+
+            document.getElementById('changePasswordForm').reset();
+            errEl.classList.add('hidden');
+
+            if (isForced) {
+                title.textContent = 'Cambio Obligatorio de Contraseña';
+                subtitle.textContent = 'Por seguridad, debe establecer una nueva clave en su primer ingreso.';
+                currentGroup.classList.add('hidden');
+                closeBtn.classList.add('hidden');
+            } else {
+                title.textContent = 'Cambiar Contraseña';
+                subtitle.textContent = `Usuario activo: ${currentUser.username}`;
+                currentGroup.classList.remove('hidden');
+                closeBtn.classList.remove('hidden');
+            }
+
+            modal.classList.remove('hidden');
+        }
+
+        function closeChangePasswordModal() {
+            if (forcePasswordChangeMode) return;
+            document.getElementById('changePasswordModal').classList.add('hidden');
+        }
+
+        document.getElementById('changePasswordForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const currentPwdInput = document.getElementById('currentPasswordInput').value;
+            const newPwd = document.getElementById('newPasswordInput').value;
+            const confirmPwd = document.getElementById('confirmPasswordInput').value;
+            const errEl = document.getElementById('pwdModalError');
+
+            if (!forcePasswordChangeMode && currentPwdInput !== currentUser.password) {
+                errEl.textContent = 'La contraseña actual no es correcta.';
+                errEl.classList.remove('hidden');
+                return;
+            }
+
+            if (newPwd.length < 4) {
+                errEl.textContent = 'La nueva contraseña debe tener al menos 4 caracteres.';
+                errEl.classList.remove('hidden');
+                return;
+            }
+
+            if (newPwd !== confirmPwd) {
+                errEl.textContent = 'Las contraseñas nuevas no coinciden.';
+                errEl.classList.remove('hidden');
+                return;
+            }
+
+            errEl.classList.add('hidden');
+            currentUser.password = newPwd;
+            currentUser.mustChangePassword = false;
+
+            const idx = usersList.findIndex(u => u.username === currentUser.username);
+            if (idx !== -1) {
+                usersList[idx].password = newPwd;
+                usersList[idx].mustChangePassword = false;
+            }
+            saveLocal(STORAGE_KEYS.USERS, usersList);
+
+            if (getActiveDriveUrl()) {
+                await pushToDrive({
+                    action: 'cambiarPassword',
+                    usuario: currentUser.username,
+                    nuevaPassword: newPwd
+                });
+            }
+
+            forcePasswordChangeMode = false;
+            document.getElementById('changePasswordModal').classList.add('hidden');
+            renderUsersTable();
+            showToast('Contraseña actualizada correctamente.', 'success');
+        });
+
+        // ===================================================================
+        // NAVEGACIÓN POR PESTAÑAS
+        // ===================================================================
+        function switchTab(tabName) {
+            if (tabName === 'admin' && currentUser?.role !== 'admin') return;
+
+            document.querySelectorAll('.tab-content').forEach(sec => sec.classList.add('hidden'));
+            const activeSec = document.getElementById(`tab-${tabName}`);
+            if (activeSec) activeSec.classList.remove('hidden');
+
+            document.querySelectorAll('.nav-tab').forEach(btn => {
+                const isSelected = btn.getAttribute('data-tab') === tabName;
+                btn.classList.toggle('bg-indigo-600', isSelected);
+                btn.classList.toggle('text-white', isSelected);
+                btn.classList.toggle('text-slate-300', !isSelected);
+                btn.classList.toggle('hover:bg-slate-800', !isSelected);
+            });
+        }
+
+        function refreshAllViews() {
+            populateClientSelect();
+            renderOrdersTable();
+            renderSalesPieChart();
+            renderClientsTable();
+            renderProductsTable();
+            if (currentUser?.role === 'admin') {
+                renderUsersTable();
+            }
+            setNextOrderNumber();
+        }
+
+        // ===================================================================
+        // GESTIÓN DE USUARIOS
+        // ===================================================================
+        document.getElementById('createUserForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (currentUser?.role !== 'admin') return;
+
+            const name = document.getElementById('newUserName').value.trim();
+            const role = document.getElementById('newUserRole').value;
+            const username = document.getElementById('newUserUsername').value.trim();
+            const password = document.getElementById('newUserPassword').value;
+
+            if (!name || !username || !password) return;
+
+            if (usersList.some(u => u.username.toLowerCase() === username.toLowerCase())) {
+                showToast('Ese nombre de usuario ya existe.', 'error');
+                return;
+            }
+
+            const newUser = {
+                id: 'usr-' + Date.now(),
+                name,
+                username,
+                password,
+                role,
+                mustChangePassword: true
+            };
+
+            usersList.push(newUser);
+            saveLocal(STORAGE_KEYS.USERS, usersList);
+
+            if (getActiveDriveUrl()) {
+                await pushToDrive({
+                    action: 'crearUsuario',
+                    id: newUser.id,
+                    nombre: newUser.name,
+                    usuario: newUser.username,
+                    password: newUser.password,
+                    rol: newUser.role
+                });
+            }
+
+            document.getElementById('createUserForm').reset();
+            renderUsersTable();
+            showToast(`Usuario "${username}" creado.`, 'success');
+        });
+
+        async function deleteUser(username) {
+            if (currentUser?.role !== 'admin') return;
+            if (username === 'admin') {
+                showToast('No se puede eliminar el usuario principal.', 'error');
+                return;
+            }
+
+            usersList = usersList.filter(u => u.username !== username);
+            saveLocal(STORAGE_KEYS.USERS, usersList);
+
+            if (getActiveDriveUrl()) {
+                await pushToDrive({
+                    action: 'eliminarUsuario',
+                    usuario: username
+                });
+            }
+
+            renderUsersTable();
+            showToast(`Usuario "${username}" eliminado.`, 'info');
+        }
+
+        function renderUsersTable() {
+            const tbody = document.getElementById('usersTableBody');
+            if (!tbody) return;
+
+            const roleNames = {
+                admin: 'Administrador',
+                seller: 'Vendedor',
+                accountant: 'Contabilidad'
+            };
+
+            tbody.innerHTML = usersList.map(u => {
+                const isMainAdmin = u.username === 'admin' && u.role === 'admin';
+                const statusBadge = u.mustChangePassword
+                    ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">Cambio pendiente</span>'
+                    : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">Activo</span>';
+
+                return `
+                    <tr class="hover:bg-slate-50">
+                        <td class="p-3 font-semibold text-slate-800">${u.name}</td>
+                        <td class="p-3 font-mono text-slate-600">${u.username}</td>
+                        <td class="p-3"><span class="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">${roleNames[u.role] || u.role}</span></td>
+                        <td class="p-3">${statusBadge}</td>
+                        <td class="p-3 text-center">
+                            ${isMainAdmin
+                                ? '<span class="text-[11px] text-slate-400 italic">Principal</span>'
+                                : `<button type="button" onclick="deleteUser('${u.username}')" class="text-red-600 hover:bg-red-50 p-1.5 rounded-lg transition" title="Eliminar usuario"><i class="fa-solid fa-trash"></i></button>`
+                            }
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // ===================================================================
+        // BASE DE CLIENTES
+        // ===================================================================
+        function populateClientSelect() {
+            const select = document.getElementById('ordClientSelect');
+            if (!select) return;
+            const currentVal = select.value;
+            select.innerHTML = '<option value="">-- Cliente guardado --</option>' +
+                clientsList.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+            if (currentVal) select.value = currentVal;
+        }
+
+        function onSelectSavedClient() {
+            const id = document.getElementById('ordClientSelect').value;
+            if (!id) return;
+            const client = clientsList.find(c => String(c.id) === String(id));
+            if (!client) return;
+            document.getElementById('ordClientName').value = client.name || '';
+            document.getElementById('ordClientPhone').value = client.phone || '';
+            document.getElementById('ordClientAddress').value = client.address || '';
+        }
+
+        document.getElementById('clientForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const editId = document.getElementById('editClientId').value;
+            const name = document.getElementById('clientNameInput').value.trim();
+            const phone = document.getElementById('clientPhoneInput').value.trim();
+            const address = document.getElementById('clientAddressInput').value.trim();
+            const notes = document.getElementById('clientNotesInput').value.trim();
+
+            if (!name) return;
+
+            if (editId) {
+                const idx = clientsList.findIndex(c => String(c.id) === String(editId));
+                if (idx !== -1) {
+                    clientsList[idx] = { ...clientsList[idx], name, phone, address, notes };
+                    saveLocal(STORAGE_KEYS.CLIENTS, clientsList);
+                    if (getActiveDriveUrl()) {
+                        await pushToDrive({
+                            action: 'editarCliente',
+                            id: editId,
+                            nombre: name,
+                            telefono: phone,
+                            direccion: address,
+                            notas: notes
+                        });
+                    }
+                    showToast('Cliente actualizado.', 'success');
+                }
+            } else {
+                const newClient = {
+                    id: 'cli-' + Date.now(),
+                    name,
+                    phone,
+                    address,
+                    notes
+                };
+                clientsList.push(newClient);
+                saveLocal(STORAGE_KEYS.CLIENTS, clientsList);
+                if (getActiveDriveUrl()) {
+                    await pushToDrive({
+                        action: 'crearCliente',
+                        id: newClient.id,
+                        nombre: newClient.name,
+                        telefono: newClient.phone,
+                        direccion: newClient.address,
+                        notas: newClient.notes
+                    });
+                }
+                showToast('Cliente guardado en la base de datos.', 'success');
+            }
+
+            resetClientForm();
+            populateClientSelect();
+            renderClientsTable();
+        });
+
+        function startEditClient(id) {
+            const client = clientsList.find(c => String(c.id) === String(id));
+            if (!client) return;
+            document.getElementById('editClientId').value = client.id;
+            document.getElementById('clientNameInput').value = client.name;
+            document.getElementById('clientPhoneInput').value = client.phone || '';
+            document.getElementById('clientAddressInput').value = client.address || '';
+            document.getElementById('clientNotesInput').value = client.notes || '';
+            document.getElementById('clientFormTitle').innerHTML = '<i class="fa-solid fa-user-pen text-indigo-600"></i> Editar Cliente';
+            document.getElementById('clientSubmitBtn').innerHTML = '<i class="fa-solid fa-check"></i> <span>Actualizar Cliente</span>';
+            document.getElementById('clientCancelEditBtn').classList.remove('hidden');
+        }
+
+        function resetClientForm() {
+            document.getElementById('clientForm').reset();
+            document.getElementById('editClientId').value = '';
+            document.getElementById('clientFormTitle').innerHTML = '<i class="fa-solid fa-user-plus text-indigo-600"></i> Registrar Cliente';
+            document.getElementById('clientSubmitBtn').innerHTML = '<i class="fa-solid fa-floppy-disk"></i> <span>Guardar Cliente</span>';
+            document.getElementById('clientCancelEditBtn').classList.add('hidden');
+        }
+
+        async function deleteClient(id) {
+            clientsList = clientsList.filter(c => String(c.id) !== String(id));
+            saveLocal(STORAGE_KEYS.CLIENTS, clientsList);
+            if (getActiveDriveUrl()) {
+                await pushToDrive({ action: 'eliminarCliente', id });
+            }
+            populateClientSelect();
+            renderClientsTable();
+            showToast('Cliente eliminado.', 'info');
+        }
+
+        function renderClientsTable() {
+            const tbody = document.getElementById('clientsTableBody');
+            if (!tbody) return;
+            const query = (document.getElementById('clientSearchInput')?.value || '').toLowerCase().trim();
+
+            const filtered = clientsList.filter(c =>
+                (c.name || '').toLowerCase().includes(query) ||
+                (c.phone || '').toLowerCase().includes(query) ||
+                (c.address || '').toLowerCase().includes(query)
+            );
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-slate-400">No hay clientes para mostrar.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(c => `
+                <tr class="hover:bg-slate-50">
+                    <td class="p-3 font-bold text-slate-800">${c.name}</td>
+                    <td class="p-3 text-slate-600">${c.phone ? c.phone : '<span class="text-slate-400 italic">No registrado</span>'}</td>
+                    <td class="p-3 text-slate-600">${c.address ? c.address : '<span class="text-slate-400 italic">No especificada</span>'}</td>
+                    <td class="p-3 text-slate-500">${c.notes || '-'}</td>
+                    <td class="p-3 text-center whitespace-nowrap">
+                        <button type="button" onclick="startEditClient('${c.id}')" class="text-indigo-600 hover:bg-indigo-50 p-1.5 rounded-lg transition" title="Editar"><i class="fa-solid fa-pen"></i></button>
+                        <button type="button" onclick="deleteClient('${c.id}')" class="text-red-600 hover:bg-red-50 p-1.5 rounded-lg transition" title="Eliminar"><i class="fa-solid fa-trash"></i></button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        // ===================================================================
+        // CATÁLOGO DE PRODUCTOS
+        // ===================================================================
+        document.getElementById('productForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const editId = document.getElementById('editProductId').value;
+            const code = document.getElementById('productCodeInput').value.trim();
+            const name = document.getElementById('productNameInput').value.trim();
+            const price = Math.round(Number(document.getElementById('productPriceInput').value));
+
+            if (!name || isNaN(price) || price <= 0) {
+                showToast('Ingrese un nombre y precio unitario válido en CLP.', 'error');
+                return;
+            }
+
+            if (editId) {
+                const idx = productsList.findIndex(p => String(p.id) === String(editId));
+                if (idx !== -1) {
+                    productsList[idx] = { ...productsList[idx], code, name, price };
+                    saveLocal(STORAGE_KEYS.PRODUCTS, productsList);
+                    if (getActiveDriveUrl()) {
+                        await pushToDrive({
+                            action: 'editarProducto',
+                            id: editId,
+                            codigo: code,
+                            nombre: name,
+                            precio: price
+                        });
+                    }
+                    showToast('Producto actualizado.', 'success');
+                }
+            } else {
+                const newProd = {
+                    id: 'prd-' + Date.now(),
+                    code,
+                    name,
+                    price
+                };
+                productsList.push(newProd);
+                saveLocal(STORAGE_KEYS.PRODUCTS, productsList);
+                if (getActiveDriveUrl()) {
+                    await pushToDrive({
+                        action: 'crearProducto',
+                        id: newProd.id,
+                        codigo: newProd.code,
+                        nombre: newProd.name,
+                        precio: newProd.price
+                    });
+                }
+                showToast('Producto agregado al catálogo.', 'success');
+            }
+
+            resetProductForm();
+            renderProductsTable();
+            refreshCatalogSelectsInOrderForm();
+        });
+
+        function startEditProduct(id) {
+            const prod = productsList.find(p => String(p.id) === String(id));
+            if (!prod) return;
+            document.getElementById('editProductId').value = prod.id;
+            document.getElementById('productCodeInput').value = prod.code || '';
+            document.getElementById('productNameInput').value = prod.name;
+            document.getElementById('productPriceInput').value = prod.price;
+            document.getElementById('productFormTitle').innerHTML = '<i class="fa-solid fa-pen-to-square text-indigo-600"></i> Editar Producto';
+            document.getElementById('productSubmitBtn').innerHTML = '<i class="fa-solid fa-check"></i> <span>Actualizar Producto</span>';
+            document.getElementById('productCancelEditBtn').classList.remove('hidden');
+        }
+
+        function resetProductForm() {
+            document.getElementById('productForm').reset();
+            document.getElementById('editProductId').value = '';
+            document.getElementById('productFormTitle').innerHTML = '<i class="fa-solid fa-box text-indigo-600"></i> Agregar Producto a Base de Datos';
+            document.getElementById('productSubmitBtn').innerHTML = '<i class="fa-solid fa-plus-circle"></i> <span>Guardar Producto</span>';
+            document.getElementById('productCancelEditBtn').classList.add('hidden');
+        }
+
+        async function deleteProduct(id) {
+            productsList = productsList.filter(p => String(p.id) !== String(id));
+            saveLocal(STORAGE_KEYS.PRODUCTS, productsList);
+            if (getActiveDriveUrl()) {
+                await pushToDrive({ action: 'eliminarProducto', id });
+            }
+            renderProductsTable();
+            refreshCatalogSelectsInOrderForm();
+            showToast('Producto eliminado del catálogo.', 'info');
+        }
+
+        function renderProductsTable() {
+            const tbody = document.getElementById('productsTableBody');
+            if (!tbody) return;
+            const query = (document.getElementById('productSearchInput')?.value || '').toLowerCase().trim();
+
+            const filtered = productsList.filter(p =>
+                (p.name || '').toLowerCase().includes(query) ||
+                (p.code || '').toLowerCase().includes(query)
+            );
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" class="p-6 text-center text-slate-400">No hay productos registrados.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(p => `
+                <tr class="hover:bg-slate-50">
+                    <td class="p-3 font-mono text-slate-500">${p.code || '-'}</td>
+                    <td class="p-3 font-bold text-slate-800">${p.name}</td>
+                    <td class="p-3 text-right font-mono font-bold text-emerald-700">${formatCLP(p.price)}</td>
+                    <td class="p-3 text-center whitespace-nowrap">
+                        <button type="button" onclick="startEditProduct('${p.id}')" class="text-indigo-600 hover:bg-indigo-50 p-1.5 rounded-lg transition" title="Editar"><i class="fa-solid fa-pen"></i></button>
+                        <button type="button" onclick="deleteProduct('${p.id}')" class="text-red-600 hover:bg-red-50 p-1.5 rounded-lg transition" title="Eliminar"><i class="fa-solid fa-trash"></i></button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        // ===================================================================
+        // FORMULARIO MULTI-PRODUCTO, CÁLCULOS CLP Y AGENDA DE ENTREGA
+        // ===================================================================
+        function setDefaultDeliveryDate() {
+            const input = document.getElementById('ordDeliveryDate');
+            if (!input) return;
+            const tomorrow = new Date();
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            tomorrow.setHours(10, 0, 0, 0);
+            const tzOffset = tomorrow.getTimezoneOffset() * 60000;
+            input.value = new Date(tomorrow.getTime() - tzOffset).toISOString().slice(0, 16);
+        }
+
+        function buildCatalogOptionsHtml() {
+            return '<option value="">-- Desde catálogo --</option>' +
+                productsList.map(p => `<option value="${p.id}">${p.name} (${formatCLP(p.price)})</option>`).join('');
+        }
+
+        function refreshCatalogSelectsInOrderForm() {
+            const opts = buildCatalogOptionsHtml();
+            document.querySelectorAll('.item-catalog-select').forEach(sel => {
+                const prev = sel.value;
+                sel.innerHTML = opts;
+                if (prev) sel.value = prev;
+            });
+        }
+
+        function addItemRow() {
+            const container = document.getElementById('itemsContainer');
+            const row = document.createElement('div');
+            row.className = 'order-item-row bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2.5';
+            row.innerHTML = `
+                <div class="flex items-center justify-between gap-2">
+                    <select onchange="onSelectCatalogItem(this)" class="item-catalog-select text-[11px] border border-slate-300 rounded-lg px-2 py-1.5 bg-white text-indigo-800 font-semibold outline-none focus:ring-2 focus:ring-indigo-500 flex-1">
+                        ${buildCatalogOptionsHtml()}
+                    </select>
+                    <button type="button" onclick="removeItemRow(this)" class="text-red-500 hover:bg-red-50 p-1.5 rounded-lg transition" title="Quitar producto">
+                        <i class="fa-solid fa-trash-can text-xs"></i>
+                    </button>
+                </div>
+
+                <div>
+                    <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Nombre del Producto *</label>
+                    <input type="text" required placeholder="Ej: Interruptor doble" oninput="recalcOrderTotal()" class="item-name w-full text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+
+                <div class="grid grid-cols-3 gap-2">
+                    <div>
+                        <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Cantidad *</label>
+                        <input type="number" required min="1" step="1" value="1" oninput="recalcOrderTotal()" class="item-qty w-full text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white outline-none focus:ring-2 focus:ring-indigo-500 font-mono font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Precio CLP *</label>
+                        <input type="number" required min="1" step="1" placeholder="0" oninput="recalcOrderTotal()" class="item-price w-full text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white outline-none focus:ring-2 focus:ring-indigo-500 font-mono font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Promoción</label>
+                        <input type="text" placeholder="Ej: 100+2" class="item-promo w-full text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                </div>
+
+                <div class="flex justify-between items-center pt-1 border-t border-slate-200/70 text-[11px]">
+                    <span class="text-slate-500">Subtotal producto:</span>
+                    <span class="item-subtotal font-mono font-bold text-slate-800">$0</span>
+                </div>
+            `;
+            container.appendChild(row);
+            recalcOrderTotal();
+        }
+
+        function removeItemRow(btn) {
+            const container = document.getElementById('itemsContainer');
+            if (container.children.length <= 1) {
+                showToast('El pedido debe tener al menos un producto.', 'error');
+                return;
+            }
+            btn.closest('.order-item-row').remove();
+            recalcOrderTotal();
+        }
+
+        function onSelectCatalogItem(selectEl) {
+            const prod = productsList.find(p => String(p.id) === String(selectEl.value));
+            if (!prod) return;
+            const row = selectEl.closest('.order-item-row');
+            row.querySelector('.item-name').value = prod.name;
+            row.querySelector('.item-price').value = Math.round(Number(prod.price) || 0);
+            recalcOrderTotal();
+        }
+
+        function recalcOrderTotal() {
+            let grandTotal = 0;
+            document.querySelectorAll('.order-item-row').forEach(row => {
+                const qty = Math.max(0, Math.round(Number(row.querySelector('.item-qty').value) || 0));
+                const price = Math.max(0, Math.round(Number(row.querySelector('.item-price').value) || 0));
+                const subtotal = qty * price;
+                row.querySelector('.item-subtotal').textContent = formatCLP(subtotal);
+                grandTotal += subtotal;
+            });
+            document.getElementById('orderGrandTotal').textContent = formatCLP(grandTotal);
+            return grandTotal;
+        }
+
+        function formatDeliveryDate(isoStr) {
+            if (!isoStr) return '';
+            const d = new Date(isoStr);
+            if (isNaN(d.getTime())) return isoStr;
+            return d.toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' });
+        }
+
+        function buildGoogleCalendarUrl(order) {
+            const title = `Pedido #${order.ordNum} - ${order.clientName} (${formatCLP(order.total)})`;
+            let startDate = order.deliveryDate ? new Date(order.deliveryDate) : new Date(Date.now() + 3600000);
+            if (isNaN(startDate.getTime())) startDate = new Date(Date.now() + 3600000);
+            const endDate = new Date(startDate.getTime() + 3600000);
+
+            const toGCalDate = (dateObj) => dateObj.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+            const datesParam = `${toGCalDate(startDate)}/${toGCalDate(endDate)}`;
+
+            const itemsText = (order.items || []).map(i =>
+                `- ${i.qty}x ${i.name} (${formatCLP(i.price)} c/u)${i.promo && i.promo !== 'Sin promo' ? ' [Promo: ' + i.promo + ']' : ''}`
+            ).join('\n');
+
+            const details =
+                `Aviso programado: ${CALENDAR_REMINDER_MINUTES} min antes\n` +
+                `Vendedor: ${order.seller}\n` +
+                `Cliente: ${order.clientName}\n` +
+                `Teléfono: ${order.clientPhone && order.clientPhone.trim() !== '' ? order.clientPhone : 'No registrado'}\n` +
+                `Dirección: ${order.clientAddress && order.clientAddress.trim() !== '' ? order.clientAddress : 'No especificada'}\n\n` +
+                `Productos:\n${itemsText}\n\n` +
+                `Total Pedido: ${formatCLP(order.total)}`;
+
+            const params = new URLSearchParams({
+                action: 'TEMPLATE',
+                text: title,
+                dates: datesParam,
+                details: details,
+                location: order.clientAddress || ''
+            });
+
+            return `https://calendar.google.com/calendar/render?${params.toString()}`;
+        }
+
+        function openGoogleCalendarForOrder(id) {
+            const ord = ordersList.find(o => String(o.id) === String(id));
+            if (!ord) return;
+            window.open(buildGoogleCalendarUrl(ord), '_blank', 'noopener,noreferrer');
+            showToast(`Abriendo agenda para Pedido #${ord.ordNum}...`, 'info');
+        }
+
+        function getNextOrderNumber() {
+            let max = 0;
+            ordersList.forEach(o => {
+                const nums = String(o.ordNum || '').match(/\d+/g);
+                if (nums) {
+                    const n = parseInt(nums[nums.length - 1], 10);
+                    if (n > max) max = n;
+                }
+            });
+            return String(max + 1);
+        }
+
+        function setNextOrderNumber() {
+            const input = document.getElementById('ordNum');
+            if (input) input.value = getNextOrderNumber();
+        }
+
+        document.getElementById('orderForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const ordNum = getNextOrderNumber();
+            const clientName = document.getElementById('ordClientName').value.trim();
+            const clientPhone = document.getElementById('ordClientPhone').value.trim();
+            const clientAddress = document.getElementById('ordClientAddress').value.trim();
+            const deliveryDate = document.getElementById('ordDeliveryDate').value;
+            const saveClient = document.getElementById('saveNewClientCheck').checked;
+            const scheduleCal = document.getElementById('scheduleCalendarCheck').checked;
+
+            if (!ordNum || !clientName) {
+                showToast('Ingrese el Nombre del Cliente.', 'error');
+                return;
+            }
+
+            const items = [];
+            let total = 0;
+
+            document.querySelectorAll('.order-item-row').forEach(row => {
+                const name = row.querySelector('.item-name').value.trim();
+                const qty = Math.max(1, Math.round(Number(row.querySelector('.item-qty').value) || 1));
+                const price = Math.max(0, Math.round(Number(row.querySelector('.item-price').value) || 0));
+                const promoRaw = row.querySelector('.item-promo').value.trim();
+                const promo = promoRaw !== '' ? promoRaw : 'Sin promo';
+                const totalItem = qty * price;
+
+                if (name) {
+                    items.push({ name, qty, price, promo, totalItem });
+                    total += totalItem;
+                }
+            });
+
+            if (items.length === 0) {
+                showToast('Agregue al menos un producto válido al pedido.', 'error');
+                return;
+            }
+
+            const now = new Date();
+            const dateStr = now.toLocaleDateString('es-CL');
+
+            const newOrder = {
+                id: 'ord-' + Date.now(),
+                ordNum,
+                seller: currentUser.name,
+                date: dateStr,
+                deliveryDate,
+                clientName,
+                clientPhone,
+                clientAddress,
+                items,
+                total,
+                accStatus: 'Pendiente',
+                accNote: ''
+            };
+
+            if (saveClient) {
+                const existingIdx = clientsList.findIndex(c => c.name.toLowerCase() === clientName.toLowerCase());
+                if (existingIdx !== -1) {
+                    clientsList[existingIdx] = {
+                        ...clientsList[existingIdx],
+                        name: clientName,
+                        phone: clientPhone || clientsList[existingIdx].phone || '',
+                        address: clientAddress || clientsList[existingIdx].address || ''
+                    };
+                    if (getActiveDriveUrl()) {
+                        await pushToDrive({
+                            action: 'editarCliente',
+                            id: clientsList[existingIdx].id,
+                            nombre: clientsList[existingIdx].name,
+                            telefono: clientsList[existingIdx].phone,
+                            direccion: clientsList[existingIdx].address,
+                            notas: clientsList[existingIdx].notes || ''
+                        });
+                    }
+                } else {
+                    const newCli = {
+                        id: 'cli-' + Date.now(),
+                        name: clientName,
+                        phone: clientPhone,
+                        address: clientAddress,
+                        notes: ''
+                    };
+                    clientsList.push(newCli);
+                    if (getActiveDriveUrl()) {
+                        await pushToDrive({
+                            action: 'crearCliente',
+                            id: newCli.id,
+                            nombre: newCli.name,
+                            telefono: newCli.phone,
+                            direccion: newCli.address,
+                            notas: newCli.notes
+                        });
+                    }
+                }
+                saveLocal(STORAGE_KEYS.CLIENTS, clientsList);
+                populateClientSelect();
+                renderClientsTable();
+            }
+
+            ordersList.unshift(newOrder);
+            saveLocal(STORAGE_KEYS.ORDERS, ordersList);
+
+            if (getActiveDriveUrl()) {
+                showSyncOverlay(true, scheduleCal ? 'Guardando en Drive y programando aviso...' : 'Guardando pedido en Google Drive...');
+                await pushToDrive({
+                    action: 'generarPedido',
+                    id: newOrder.id,
+                    numero: newOrder.ordNum,
+                    vendedor: newOrder.seller,
+                    fecha: newOrder.date,
+                    fechaEntrega: newOrder.deliveryDate,
+                    agendarCalendar: scheduleCal,
+                    avisoMinutos: CALENDAR_REMINDER_MINUTES,
+                    clienteNombre: newOrder.clientName,
+                    clienteTelefono: newOrder.clientPhone,
+                    clienteDireccion: newOrder.clientAddress,
+                    productos: newOrder.items,
+                    total: newOrder.total
+                });
+                showSyncOverlay(false);
+            } else if (scheduleCal) {
+                window.open(buildGoogleCalendarUrl(newOrder), '_blank', 'noopener,noreferrer');
+            }
+
+            generateOrderPDF(newOrder);
+
+            document.getElementById('orderForm').reset();
+            setNextOrderNumber();
+            document.getElementById('ordSeller').value = currentUser.name;
+            document.getElementById('scheduleCalendarCheck').checked = true;
+            setDefaultDeliveryDate();
+            document.getElementById('itemsContainer').innerHTML = '';
+            addItemRow();
+
+            renderOrdersTable();
+            renderSalesPieChart();
+            showToast(
+                scheduleCal
+                    ? `Pedido #${ordNum} generado, PDF descargado y aviso programado.`
+                    : `Pedido #${ordNum} generado y PDF descargado.`,
+                'success'
+            );
+        });
+
+        // ===================================================================
+        // GENERACIÓN Y DESCARGA DE PDF DEL PEDIDO
+        // ===================================================================
+        function generateOrderPDF(order) {
+            try {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+
+                const dbClient = clientsList.find(c =>
+                    (c.name || '').toLowerCase() === (order.clientName || '').toLowerCase()
+                );
+                const phone = order.clientPhone || (dbClient && dbClient.phone) || 'No registrado';
+                const address = order.clientAddress || (dbClient && dbClient.address) || 'No especificada';
+
+                let neededDate = 'Por coordinar';
+                if (order.deliveryDate) {
+                    const d = new Date(order.deliveryDate);
+                    if (!isNaN(d.getTime())) neededDate = d.toLocaleDateString('es-CL');
+                }
+
+                doc.setTextColor(15, 23, 42);
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(22);
+                doc.text('NOTA DE VENTA', 14, 22);
+                doc.setFontSize(14);
+                doc.text(`Pedido N° ${order.ordNum}`, 196, 22, { align: 'right' });
+                doc.setDrawColor(79, 70, 229);
+                doc.setLineWidth(0.8);
+                doc.line(14, 28, 196, 28);
+
+                const labelX = 14, valueX = 62;
+                const rows = [
+                    ['Cliente:', order.clientName],
+                    ['Teléfono:', phone],
+                    ['Dirección:', address],
+                    ['Fecha requerida:', neededDate]
+                ];
+                let y = 40;
+                doc.setFontSize(11);
+                rows.forEach(([label, value]) => {
+                    doc.setFont('helvetica', 'bold');
+                    doc.text(label, labelX, y);
+                    doc.setFont('helvetica', 'normal');
+                    doc.text(String(value), valueX, y, { maxWidth: 134 });
+                    y += 9;
+                });
+
+                doc.autoTable({
+                    startY: y + 6,
+                    head: [['#', 'Producto']],
+                    body: (order.items || []).map((it, i) => [String(i + 1), it.name]),
+                    theme: 'grid',
+                    headStyles: { fillColor: [79, 70, 229], textColor: 255, fontStyle: 'bold' },
+                    bodyStyles: { fontSize: 10, textColor: [30, 41, 59] },
+                    columnStyles: { 0: { cellWidth: 12, halign: 'center' } }
+                });
+
+                const safeNum = String(order.ordNum || 'pedido').replace(/[^a-zA-Z0-9_-]/g, '_');
+                doc.save(`Nota_de_Venta_${safeNum}.pdf`);
+            } catch (err) {
+                console.error('Error generando PDF:', err);
+                showToast('No se pudo descargar el PDF automáticamente.', 'error');
+            }
+        }
+
+        function downloadOrderPDFById(id) {
+            const ord = ordersList.find(o => String(o.id) === String(id));
+            if (ord) {
+                generateOrderPDF(ord);
+                showToast(`Descargando PDF del Pedido #${ord.ordNum}...`, 'info');
+            }
+        }
+
+        // ===================================================================
+        // PLANTILLA DE CORREO PARA CONTABILIDAD (1 CLIC)
+        // ===================================================================
+        function copyEmailTemplate(orderId) {
+            const ord = ordersList.find(o => String(o.id) === String(orderId));
+            if (!ord) return;
+
+            const productLines = (ord.items || []).map(it => {
+                const promoTxt = it.promo && it.promo !== 'Sin promo' ? ` [Promo: ${it.promo}]` : ' [Sin promo]';
+                return `- ${it.qty}x ${it.name} (${formatCLP(it.price)} c/u)${promoTxt} -> Subtotal: ${formatCLP(it.totalItem)}`;
+            }).join('\n');
+
+            const optionalClientLines = [
+                `Cliente: ${ord.clientName}`,
+                ord.clientPhone ? `Teléfono: ${ord.clientPhone}` : null,
+                ord.clientAddress ? `Dirección: ${ord.clientAddress}` : null,
+                ord.deliveryDate ? `Fecha de Entrega: ${formatDeliveryDate(ord.deliveryDate)}` : null
+            ].filter(Boolean).join('\n');
+
+            const template =
+                `SOLICITUD DE FACTURACIÓN\n` +
+                `----------------------------------------\n` +
+                `Pedido N°: ${ord.ordNum}\n` +
+                `Fecha: ${ord.date}\n` +
+                `${optionalClientLines}\n\n` +
+                `DETALLE DE PRODUCTOS:\n` +
+                `${productLines}\n\n` +
+                `TOTAL PEDIDO: ${formatCLP(ord.total)} CLP\n\n` +
+                `Por favor facturar\n` +
+                `ATTE: ${ord.seller}`;
+
+            const textarea = document.createElement('textarea');
+            textarea.value = template;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+
+            try {
+                document.execCommand('copy');
+                showToast(`Plantilla del Pedido #${ord.ordNum} copiada al portapapeles.`, 'success');
+            } catch (err) {
+                showToast('No se pudo copiar la plantilla.', 'error');
+            }
+
+            document.body.removeChild(textarea);
+        }
+
+        // ===================================================================
+        // CONTABILIDAD: ESTADOS Y NOTAS POR PEDIDO
+        // ===================================================================
+        function openNoteModal(orderId) {
+            if (currentUser?.role !== 'admin' && currentUser?.role !== 'accountant') return;
+            const ord = ordersList.find(o => String(o.id) === String(orderId));
+            if (!ord) return;
+
+            document.getElementById('accOrderId').value = ord.id;
+            document.getElementById('accModalOrderLabel').textContent = `Pedido #${ord.ordNum} • Cliente: ${ord.clientName}`;
+            document.getElementById('accStatusSelect').value = ord.accStatus || 'Pendiente';
+            document.getElementById('accNoteInput').value = ord.accNote || '';
+            document.getElementById('accountingModal').classList.remove('hidden');
+        }
+
+        function closeAccountingModal() {
+            document.getElementById('accountingModal').classList.add('hidden');
+        }
+
+        document.getElementById('accountingForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (currentUser?.role !== 'admin' && currentUser?.role !== 'accountant') return;
+
+            const orderId = document.getElementById('accOrderId').value;
+            const newStatus = document.getElementById('accStatusSelect').value;
+            const newNote = document.getElementById('accNoteInput').value.trim();
+
+            const idx = ordersList.findIndex(o => String(o.id) === String(orderId));
+            if (idx === -1) return;
+
+            ordersList[idx].accStatus = newStatus;
+            ordersList[idx].accNote = newNote;
+            saveLocal(STORAGE_KEYS.ORDERS, ordersList);
+
+            if (getActiveDriveUrl()) {
+                await pushToDrive({
+                    action: 'actualizarContabilidad',
+                    id: orderId,
+                    estado: newStatus,
+                    nota: newNote
+                });
+            }
+
+            closeAccountingModal();
+            renderOrdersTable();
+            showToast('Estado y nota contable actualizados.', 'success');
+        });
+
+        // ===================================================================
+        // RENDERIZADO DE TABLA DE PEDIDOS Y GRÁFICO CIRCULAR (TORTA)
+        // ===================================================================
+        function renderOrdersTable() {
+            const tbody = document.getElementById('ordersTableBody');
+            if (!tbody) return;
+
+            const query = (document.getElementById('orderSearchInput')?.value || '').toLowerCase().trim();
+            const canEditAccounting = currentUser?.role === 'admin' || currentUser?.role === 'accountant';
+
+            const filtered = ordersList.filter(o =>
+                (o.ordNum || '').toLowerCase().includes(query) ||
+                (o.clientName || '').toLowerCase().includes(query) ||
+                (o.seller || '').toLowerCase().includes(query) ||
+                (o.accStatus || '').toLowerCase().includes(query)
+            );
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="p-8 text-center text-slate-400">No hay pedidos que coincidan con la búsqueda.</td></tr>';
+                return;
+            }
+
+            const statusColors = {
+                'Pendiente': 'bg-amber-100 text-amber-800 border-amber-200',
+                'Pasada al Sistema': 'bg-emerald-100 text-emerald-800 border-emerald-200',
+                'Revisada': 'bg-indigo-100 text-indigo-800 border-indigo-200',
+                'Rechazada': 'bg-red-100 text-red-800 border-red-200'
+            };
+
+            tbody.innerHTML = filtered.map(ord => {
+                const badgeClass = statusColors[ord.accStatus] || statusColors['Pendiente'];
+                const itemsSummary = (ord.items || []).map(it =>
+                    `<div class="text-[11px] leading-snug"><span class="font-bold text-slate-800">${it.qty}x ${it.name}</span> <span class="text-slate-500">(${formatCLP(it.price)})</span>${it.promo && it.promo !== 'Sin promo' ? `<span class="text-indigo-600 font-semibold"> [${it.promo}]</span>` : ''}</div>`
+                ).join('');
+
+                return `
+                    <tr class="hover:bg-slate-50/80 transition align-top">
+                        <td class="p-3 whitespace-nowrap">
+                            <p class="font-extrabold text-indigo-700">#${ord.ordNum}</p>
+                            <p class="text-[10px] text-slate-500 font-mono">Emisión: ${ord.date}</p>
+                            ${ord.deliveryDate ? `<p class="text-[10px] font-semibold text-emerald-700 mt-0.5"><i class="fa-regular fa-calendar mr-0.5"></i> ${formatDeliveryDate(ord.deliveryDate)}</p>` : ''}
+                        </td>
+                        <td class="p-3">
+                            <p class="font-bold text-slate-800">${ord.clientName}</p>
+                            ${ord.clientPhone ? `<p class="text-[11px] text-slate-500"><i class="fa-solid fa-phone text-[10px] mr-1"></i>${ord.clientPhone}</p>` : ''}
+                            ${ord.clientAddress ? `<p class="text-[11px] text-slate-500"><i class="fa-solid fa-location-dot text-[10px] mr-1"></i>${ord.clientAddress}</p>` : ''}
+                            <p class="text-[11px] font-semibold text-indigo-600 mt-1">Vend: ${ord.seller}</p>
+                        </td>
+                        <td class="p-3 space-y-1 max-w-[220px]">
+                            ${itemsSummary || '<span class="text-slate-400 italic">Sin detalle</span>'}
+                        </td>
+                        <td class="p-3 text-right font-mono font-extrabold text-slate-900 whitespace-nowrap">
+                            ${formatCLP(ord.total)}
+                        </td>
+                        <td class="p-3 max-w-[180px]">
+                            <span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeClass}">${ord.accStatus || 'Pendiente'}</span>
+                            ${ord.accNote ? `<p class="text-[11px] text-slate-600 mt-1 break-words bg-slate-100 px-2 py-1 rounded-lg">${ord.accNote}</p>` : ''}
+                        </td>
+                        <td class="p-3 text-center whitespace-nowrap">
+                            <div class="inline-flex items-center gap-1.5">
+                                <button type="button" onclick="openGoogleCalendarForOrder('${ord.id}')" title="Agendar y avisar entrega" class="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 p-1.5 rounded-lg border border-emerald-200 transition">
+                                    <i class="fa-regular fa-calendar-plus"></i>
+                                </button>
+                                <button type="button" onclick="downloadOrderPDFById('${ord.id}')" title="Descargar PDF" class="bg-red-50 hover:bg-red-100 text-red-700 p-1.5 rounded-lg border border-red-200 transition">
+                                    <i class="fa-solid fa-file-pdf"></i>
+                                </button>
+                                <button type="button" onclick="copyEmailTemplate('${ord.id}')" title="Copiar Plantilla de Correo" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-2.5 py-1.5 rounded-lg border border-indigo-200 transition text-xs font-bold flex items-center gap-1">
+                                    <i class="fa-solid fa-copy"></i> <span class="hidden xl:inline">Correo</span>
+                                </button>
+                                ${canEditAccounting ? `
+                                    <button type="button" onclick="openNoteModal('${ord.id}')" title="Estado y Nota Contable" class="bg-slate-100 hover:bg-slate-200 text-slate-700 p-1.5 rounded-lg border border-slate-300 transition">
+                                        <i class="fa-solid fa-pen-to-square"></i>
+                                    </button>
+                                ` : ''}
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderSalesPieChart() {
+            const totalsBySeller = {};
+            let grandTotal = 0;
+
+            ordersList.forEach(ord => {
+                const seller = (ord.seller || 'Sin asignar').trim();
+                const val = Math.round(Number(ord.total) || 0);
+                totalsBySeller[seller] = (totalsBySeller[seller] || 0) + val;
+                grandTotal += val;
+            });
+
+            document.getElementById('kpiTotalSalesCLP').textContent = formatCLP(grandTotal);
+
+            const entries = Object.entries(totalsBySeller).sort((a, b) => b[1] - a[1]);
+            const breakdownEl = document.getElementById('sellerBreakdownList');
+            const canvasEl = document.getElementById('salesPieChart');
+
+            const palette = [
+                '#4f46e5', '#059669', '#d97706', '#dc2626',
+                '#0891b2', '#7c3aed', '#db2777', '#4b5563'
+            ];
+
+            if (entries.length === 0 || grandTotal === 0) {
+                breakdownEl.innerHTML = '<p class="text-xs text-slate-400 italic text-center py-6">Sin ventas acumuladas en CLP.</p>';
+                if (pieChartInstance) {
+                    pieChartInstance.destroy();
+                    pieChartInstance = null;
+                }
+                return;
+            }
+
+            breakdownEl.innerHTML = entries.map(([sellerName, amount], idx) => {
+                const pct = ((amount / grandTotal) * 100).toFixed(1);
+                const color = palette[idx % palette.length];
+                return `
+                    <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200/80 px-3 py-2 rounded-xl">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-3 h-3 rounded-full shrink-0" style="background-color: ${color}"></span>
+                            <span class="text-xs font-bold text-slate-800 truncate">${sellerName}</span>
+                        </div>
+                        <div class="text-right whitespace-nowrap">
+                            <span class="text-xs font-extrabold text-slate-900 font-mono">${formatCLP(amount)}</span>
+                            <span class="text-[11px] font-bold text-indigo-600 ml-1.5">(${pct}%)</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            const ctx = canvasEl.getContext('2d');
+            if (pieChartInstance) {
+                pieChartInstance.destroy();
+            }
+
+            pieChartInstance = new Chart(ctx, {
+                type: 'pie',
+                data: {
+                    labels: entries.map(e => e[0]),
+                    datasets: [{
+                        data: entries.map(e => e[1]),
+                        backgroundColor: entries.map((_, idx) => palette[idx % palette.length]),
+                        borderWidth: 2,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const val = context.parsed || 0;
+                                    const pct = grandTotal > 0 ? ((val / grandTotal) * 100).toFixed(1) : 0;
+                                    return ` ${context.label}: ${formatCLP(val)} (${pct}%)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // ===================================================================
+        // EXPORTACIÓN A EXCEL (.XLSX)
+        // ===================================================================
+        function exportOrdersToExcel() {
+            if (ordersList.length === 0) {
+                showToast('No hay pedidos para exportar.', 'info');
+                return;
+            }
+
+            const rows = ordersList.map(ord => ({
+                'N° Pedido': ord.ordNum,
+                'Fecha Emisión': ord.date,
+                'Fecha Entrega': ord.deliveryDate ? formatDeliveryDate(ord.deliveryDate) : 'Por coordinar',
+                'Vendedor': ord.seller,
+                'Cliente': ord.clientName,
+                'Teléfono': ord.clientPhone || 'No registrado',
+                'Dirección': ord.clientAddress || 'No especificada',
+                'Productos': (ord.items || []).map(i =>
+                    `${i.qty}x ${i.name} (${formatCLP(i.price)} c/u)${i.promo && i.promo !== 'Sin promo' ? ' [Promo: ' + i.promo + ']' : ''}`
+                ).join(' | '),
+                'Total CLP': Math.round(Number(ord.total) || 0),
+                'Estado Contable': ord.accStatus || 'Pendiente',
+                'Nota Contable': ord.accNote || ''
+            }));
+
+            const ws = XLSX.utils.json_to_sheet(rows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Pedidos');
+            XLSX.writeFile(wb, `Pedidos_CLP_${new Date().toISOString().slice(0, 10)}.xlsx`);
+            showToast('Archivo Excel (.xlsx) descargado.', 'success');
+        }
+
+        // ===================================================================
+        // CONFIGURACIÓN GOOGLE DRIVE (APPS SCRIPT)
+        // ===================================================================
+        function openDriveConfigModal() {
+            if (currentUser?.role !== 'admin') return;
+            document.getElementById('driveUrlInput').value = getActiveDriveUrl();
+            document.getElementById('driveConfigModal').classList.remove('hidden');
+        }
+
+        function closeDriveConfigModal() {
+            document.getElementById('driveConfigModal').classList.add('hidden');
+        }
+
+        async function saveDriveConfig() {
+            const url = document.getElementById('driveUrlInput').value.trim();
+            localStorage.setItem(STORAGE_KEYS.DRIVE_URL, url);
+            updateDriveIndicators();
+            closeDriveConfigModal();
+
+            if (url) {
+                const ok = await syncFromDrive(true);
+                refreshAllViews();
+                if (ok) showToast('Conectado y sincronizado con Google Drive.', 'success');
+            } else {
+                showToast('URL removida. Sistema en modo local.', 'info');
+            }
+        }
+
+        async function testDriveConnection() {
+            const url = document.getElementById('driveUrlInput').value.trim();
+            if (!url) {
+                showToast('Ingrese primero una URL de Google Apps Script (/exec).', 'error');
+                return;
+            }
+            showSyncOverlay(true, 'Probando conexión con Google Drive...');
+            try {
+                const resp = await fetch(url, { method: 'GET' });
+                showSyncOverlay(false);
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                await resp.json();
+                showToast('Conexión exitosa con Google Drive.', 'success');
+            } catch (err) {
+                showSyncOverlay(false);
+                showToast('No se pudo conectar. Verifique que la Web App esté publicada para "Cualquier persona".', 'error');
+            }
+        }
+
+        function copyAppsScriptCode() {
+            const scriptCode = `function doGet(e) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  return ContentService.createTextOutput(JSON.stringify({
+    usuarios: formatSheet(ss, "Usuarios", ["id", "nombre", "usuario", "password", "rol", "primerIngreso"]),
+    clientes: formatSheet(ss, "Clientes", ["id", "nombre", "telefono", "direccion", "notas"]),
+    productos: formatSheet(ss, "Productos", ["id", "nombre", "precio", "codigo"]),
+    pedidos: formatSheet(ss, "Pedidos", ["id", "numero", "vendedor", "fecha", "fechaEntrega", "clienteNombre", "clienteTelefono", "clienteDireccion", "productos", "total", "estado", "nota"])
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doPost(e) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var data = JSON.parse(e.postData.contents);
+
+  if (data.action === "generarPedido") {
+    var sheet = getOrCreateSheet(ss, "Pedidos", ["id", "numero", "vendedor", "fecha", "fechaEntrega", "clienteNombre", "clienteTelefono", "clienteDireccion", "productos", "total", "estado", "nota"]);
+    sheet.appendRow([
+      data.id, data.numero, data.vendedor, data.fecha, data.fechaEntrega || "",
+      data.clienteNombre, data.clienteTelefono || "", data.clienteDireccion || "",
+      JSON.stringify(data.productos), data.total, "Pendiente", ""
+    ]);
+    if (data.agendarCalendar) {
+      crearEventoGoogleCalendar(data);
+    }
+  }
+  else if (data.action === "crearUsuario") {
+    var sheetU = getOrCreateSheet(ss, "Usuarios", ["id", "nombre", "usuario", "password", "rol", "primerIngreso"]);
+    sheetU.appendRow([data.id, data.nombre, data.usuario, data.password, data.rol, true]);
+  }
+  else if (data.action === "eliminarUsuario") {
+    deleteRowByCol(ss, "Usuarios", 2, data.usuario);
+  }
+  else if (data.action === "cambiarPassword") {
+    var sheetU = ss.getSheetByName("Usuarios");
+    if (sheetU) {
+      var rows = sheetU.getDataRange().getValues();
+      for (var i = 1; i < rows.length; i++) {
+        if (rows[i][2] == data.usuario) {
+          sheetU.getRange(i + 1, 4).setValue(data.nuevaPassword);
+          sheetU.getRange(i + 1, 6).setValue(false);
+          break;
+        }
+      }
+    }
+  }
+  else if (data.action === "crearCliente") {
+    var sheetC = getOrCreateSheet(ss, "Clientes", ["id", "nombre", "telefono", "direccion", "notas"]);
+    sheetC.appendRow([data.id, data.nombre, data.telefono || "", data.direccion || "", data.notas || ""]);
+  }
+  else if (data.action === "editarCliente") {
+    var sheetC = ss.getSheetByName("Clientes");
+    if (sheetC) {
+      var rows = sheetC.getDataRange().getValues();
+      for (var i = 1; i < rows.length; i++) {
+        if (rows[i][0] == data.id) {
+          sheetC.getRange(i + 1, 2, 1, 4).setValues([[data.nombre, data.telefono || "", data.direccion || "", data.notas || ""]]);
+          break;
+        }
+      }
+    }
+  }
+  else if (data.action === "eliminarCliente") {
+    deleteRowByCol(ss, "Clientes", 0, data.id);
+  }
+  else if (data.action === "crearProducto") {
+    var sheetPr = getOrCreateSheet(ss, "Productos", ["id", "nombre", "precio", "codigo"]);
+    sheetPr.appendRow([data.id, data.nombre, data.precio, data.codigo || ""]);
+  }
+  else if (data.action === "editarProducto") {
+    var sheetPr = ss.getSheetByName("Productos");
+    if (sheetPr) {
+      var rows = sheetPr.getDataRange().getValues();
+      for (var i = 1; i < rows.length; i++) {
+        if (rows[i][0] == data.id) {
+          sheetPr.getRange(i + 1, 2, 1, 3).setValues([[data.nombre, data.precio, data.codigo || ""]]);
+          break;
+        }
+      }
+    }
+  }
+  else if (data.action === "eliminarProducto") {
+    deleteRowByCol(ss, "Productos", 0, data.id);
+  }
+  else if (data.action === "actualizarContabilidad") {
+    var sheetP = ss.getSheetByName("Pedidos");
+    if (sheetP) {
+      var rows = sheetP.getDataRange().getValues();
+      for (var i = 1; i < rows.length; i++) {
+        if (rows[i][0] == data.id) {
+          sheetP.getRange(i + 1, 11).setValue(data.estado);
+          sheetP.getRange(i + 1, 12).setValue(data.nota);
+          break;
+        }
+      }
+    }
+  }
+
+  return ContentService.createTextOutput(JSON.stringify({status: "ok"}))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function crearEventoGoogleCalendar(data) {
+  var cal = CalendarApp.getDefaultCalendar();
+  var startTime = data.fechaEntrega ? new Date(data.fechaEntrega) : new Date(new Date().getTime() + 3600000);
+  if (isNaN(startTime.getTime())) startTime = new Date(new Date().getTime() + 3600000);
+  var endTime = new Date(startTime.getTime() + 3600000);
+  var reminderMinutes = Number(data.avisoMinutos) > 0 ? Number(data.avisoMinutos) : 60;
+
+  var titulo = "Pedido #" + data.numero + " - " + data.clienteNombre + " ($" + data.total + " CLP)";
+  var detalleProds = (data.productos || []).map(function(p) {
+    return "- " + p.qty + "x " + p.name + " ($" + p.price + " c/u)" + (p.promo && p.promo !== "Sin promo" ? " [Promo: " + p.promo + "]" : "");
+  }).join("\\n");
+
+  var descripcion = "Aviso previo: " + reminderMinutes + " minutos antes\\n" +
+                    "Vendedor: " + data.vendedor + "\\n" +
+                    "Cliente: " + data.clienteNombre + "\\n" +
+                    "Teléfono: " + (data.clienteTelefono || "No registrado") + "\\n" +
+                    "Dirección: " + (data.clienteDireccion || "No especificada") + "\\n\\n" +
+                    "Productos:\\n" + detalleProds + "\\n\\n" +
+                    "Total CLP: $" + data.total;
+
+  var event = cal.createEvent(titulo, startTime, endTime, {
+    description: descripcion,
+    location: data.clienteDireccion || ""
+  });
+  event.addPopupReminder(reminderMinutes);
+}
+
+function getOrCreateSheet(ss, name, headers) {
+  var sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+    sheet.appendRow(headers);
+  }
+  return sheet;
+}
+
+function formatSheet(ss, name, headers) {
+  var sheet = getOrCreateSheet(ss, name, headers);
+  var rows = sheet.getDataRange().getValues();
+  if (rows.length <= 1) return [];
+  var res = [];
+  for (var i = 1; i < rows.length; i++) {
+    var obj = {};
+    for (var j = 0; j < rows[0].length; j++) {
+      obj[rows[0][j]] = rows[i][j];
+    }
+    res.push(obj);
+  }
+  return res;
+}
+
+function deleteRowByCol(ss, name, colIdx, val) {
+  var sheet = ss.getSheetByName(name);
+  if (!sheet) return;
+  var rows = sheet.getDataRange().getValues();
+  for (var i = 1; i < rows.length; i++) {
+    if (rows[i][colIdx] == val) {
+      sheet.deleteRow(i + 1);
+      break;
+    }
+  }
+}`;
+
+            const textarea = document.createElement('textarea');
+            textarea.value = scriptCode;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                showToast('Código Apps Script copiado.', 'success');
+            } catch (err) {
+                showToast('No se pudo copiar el código.', 'error');
+            }
+            document.body.removeChild(textarea);
+        }
+
+        initDataStore();
+    </script>
+</body>
+</html>
